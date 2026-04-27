@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>SpotCheck — Campus Occupancy Tracker</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --cyan: #00f5ff;
+      --indigo: #6366f1;
+      --pink: #f472b6;
+      --bg: #050b18;
+      --card-bg: rgba(255,255,255,0.04);
+      --card-border: rgba(255,255,255,0.09);
+    }
+  
+    * { box-sizing: border-box; }
+ 
+    body {
+      font-family: 'Space Grotesk', sans-serif;
+      background-color: var(--bg);
+      color: #e2e8f0;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+ 
+    /* Animated mesh background */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background:
+        radial-gradient(ellipse 80% 60% at 10% 20%, rgba(99,102,241,0.18) 0%, transparent 60%),
+        radial-gradient(ellipse 60% 50% at 90% 80%, rgba(0,245,255,0.12) 0%, transparent 60%),
+        radial-gradient(ellipse 50% 40% at 50% 50%, rgba(244,114,182,0.07) 0%, transparent 60%);
+      pointer-events: none;
+      z-index: 0;
+    }
+ 
+    /* Subtle grid overlay */
+    body::after {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(255,255,255,0.02) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,0.02) 1px, transparent 1px);
+      background-size: 40px 40px;
+      pointer-events: none;
+      z-index: 0;
+    }
+ 
+    .z1 { position: relative; z-index: 1; }
+ 
+    /* Glass card */
+    .glass {
+      background: var(--card-bg);
+      backdrop-filter: blur(20px) saturate(180%);
+      -webkit-backdrop-filter: blur(20px) saturate(180%);
+      border: 1px solid var(--card-border);
+      border-radius: 20px;
+      transition: all 0.35s ease;
+    }
+ 
+    .glass:hover {
+      border-color: rgba(255,255,255,0.15);
+      transform: translateY(-2px);
+      box-shadow: 0 20px 60px rgba(0,0,0,0.4), 0 0 30px rgba(99,102,241,0.08);
+    }
+ 
+    .glass.expired {
+      opacity: 0.45;
+      filter: grayscale(0.6);
+    }
+ 
+    /* Status badges */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 14px;
+      border-radius: 100px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+ 
+    .badge-quiet    { background: rgba(52,211,153,0.12); color: #34d399; border: 1px solid rgba(52,211,153,0.25); }
+    .badge-moderate { background: rgba(251,191,36,0.12); color: #fbbf24; border: 1px solid rgba(251,191,36,0.25); }
+    .badge-busy     { background: rgba(239,68,68,0.12);  color: #ef4444; border: 1px solid rgba(239,68,68,0.25); }
+    .badge-unknown  { background: rgba(148,163,184,0.10); color: #94a3b8; border: 1px solid rgba(148,163,184,0.2); }
+ 
+    .pulse-dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      animation: pulse-ring 2s ease infinite;
+    }
+ 
+    .dot-quiet    { background: #34d399; box-shadow: 0 0 0 0 rgba(52,211,153,0.4); }
+    .dot-moderate { background: #fbbf24; box-shadow: 0 0 0 0 rgba(251,191,36,0.4); }
+    .dot-busy     { background: #ef4444; box-shadow: 0 0 0 0 rgba(239,68,68,0.4); }
+    .dot-unknown  { background: #94a3b8; animation: none; }
+ 
+    @keyframes pulse-ring {
+      0%   { box-shadow: 0 0 0 0 currentColor; }
+      70%  { box-shadow: 0 0 0 6px transparent; }
+      100% { box-shadow: 0 0 0 0 transparent; }
+    }
+ 
+    /* Big status text */
+    .status-text {
+      font-size: clamp(1.6rem, 4vw, 2.4rem);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1;
+    }
+ 
+    .status-quiet    { color: #34d399; }
+    .status-moderate { color: #fbbf24; }
+    .status-busy     { color: #f87171; }
+    .status-unknown  { color: #64748b; }
+ 
+    /* Report buttons */
+    .report-btn {
+      flex: 1;
+      padding: 8px 0;
+      border-radius: 10px;
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 0.78rem;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      text-transform: uppercase;
+    }
+ 
+    .report-btn:disabled {
+      opacity: 0.25;
+      cursor: not-allowed;
+      pointer-events: none;
+    }
+ 
+    .btn-quiet    { background: rgba(52,211,153,0.1);  color: #34d399; border-color: rgba(52,211,153,0.2); }
+    .btn-moderate { background: rgba(251,191,36,0.1);  color: #fbbf24; border-color: rgba(251,191,36,0.2); }
+    .btn-busy     { background: rgba(239,68,68,0.1);   color: #f87171; border-color: rgba(239,68,68,0.2); }
+ 
+    .btn-quiet:hover:not(:disabled)    { background: rgba(52,211,153,0.22);  box-shadow: 0 0 16px rgba(52,211,153,0.2); }
+    .btn-moderate:hover:not(:disabled) { background: rgba(251,191,36,0.22);  box-shadow: 0 0 16px rgba(251,191,36,0.2); }
+    .btn-busy:hover:not(:disabled)     { background: rgba(239,68,68,0.22);   box-shadow: 0 0 16px rgba(239,68,68,0.2); }
+ 
+    /* Geo status bar */
+    .geo-bar {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 16px;
+      border-radius: 100px;
+      font-size: 0.75rem;
+      font-family: 'JetBrains Mono', monospace;
+    }
+ 
+    .geo-active   { background: rgba(52,211,153,0.1);  color: #34d399; border: 1px solid rgba(52,211,153,0.2); }
+    .geo-inactive { background: rgba(244,114,182,0.1); color: #f472b6; border: 1px solid rgba(244,114,182,0.2); }
+    .geo-pending  { background: rgba(148,163,184,0.1); color: #94a3b8; border: 1px solid rgba(148,163,184,0.2); }
+ 
+    /* Card icon area */
+    .card-icon {
+      width: 48px; height: 48px;
+      border-radius: 14px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.5rem;
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.08);
+      flex-shrink: 0;
+    }
+ 
+    /* Last updated */
+    .last-updated {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.7rem;
+      color: #475569;
+    }
+ 
+    /* Logo glow */
+    .logo-glow {
+      text-shadow: 0 0 30px rgba(0,245,255,0.4), 0 0 60px rgba(99,102,241,0.3);
+    }
+ 
+    /* Fade-in animation */
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(20px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+ 
+    .card-anim { animation: fadeUp 0.5s ease both; }
+    .card-anim:nth-child(1) { animation-delay: 0.1s; }
+    .card-anim:nth-child(2) { animation-delay: 0.22s; }
+    .card-anim:nth-child(3) { animation-delay: 0.34s; }
+ 
+    /* Toast notification */
+    #toast {
+      position: fixed;
+      bottom: 24px; left: 50%;
+      transform: translateX(-50%) translateY(80px);
+      background: rgba(30,41,59,0.95);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(255,255,255,0.1);
+      color: #e2e8f0;
+      padding: 10px 22px;
+      border-radius: 100px;
+      font-size: 0.82rem;
+      font-weight: 500;
+      white-space: nowrap;
+      z-index: 100;
+      transition: transform 0.3s cubic-bezier(0.34,1.56,0.64,1);
+      pointer-events: none;
+    }
+    #toast.show { transform: translateX(-50%) translateY(0); }
+ 
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 4px; }
+  </style>
+</head>
+<body>
+ 
+<div class="z1 max-w-6xl mx-auto px-5 py-10">
+ 
+  <!-- Header -->
+  <header class="mb-12 text-center">
+    <div class="flex items-center justify-center gap-3 mb-3">
+      <div style="width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#6366f1,#00f5ff);display:flex;align-items:center;justify-content:center;font-size:1.1rem;">📍</div>
+      <h1 class="logo-glow text-3xl font-bold tracking-tight" style="background:linear-gradient(90deg,#a5b4fc,#00f5ff);-webkit-background-clip:text;-webkit-text-fill-color:transparent;">
+        SpotCheck
+      </h1>
+    </div>
+    <p class="text-slate-400 text-sm mb-5">Real-time campus occupancy · Updated by students like you</p>
+ 
+    <!-- Geo status -->
+    <div id="geo-status" class="geo-bar geo-pending mx-auto w-fit">
+      <span id="geo-dot" style="width:6px;height:6px;border-radius:50%;background:currentColor;display:inline-block;"></span>
+      <span id="geo-label">Acquiring location…</span>
+    </div>
+  </header>
+ 
+  <!-- Cards grid -->
+  <div class="grid grid-cols-1 md:grid-cols-3 gap-5" id="cards-grid">
+ 
+    <!-- CANTEEN -->
+    <div class="glass p-6 card-anim" id="card-canteen">
+      <div class="flex items-start justify-between mb-5">
+        <div class="card-icon">🍽️</div>
+        <span id="badge-canteen" class="badge badge-unknown">
+          <span class="pulse-dot dot-unknown"></span> Unknown
+        </span>
+      </div>
+      <h2 class="text-lg font-semibold mb-1">Canteen</h2>
+      <p class="text-slate-500 text-xs mb-4">Main dining hall · Ground floor</p>
+      <div id="status-canteen" class="status-text status-unknown mb-4">—</div>
+      <div id="updated-canteen" class="last-updated mb-5">No data yet</div>
+      <div class="flex gap-2" id="btns-canteen">
+        <button class="report-btn btn-quiet"    onclick="report('canteen','Quiet')"    disabled>Quiet</button>
+        <button class="report-btn btn-moderate" onclick="report('canteen','Moderate')" disabled>Moderate</button>
+        <button class="report-btn btn-busy"     onclick="report('canteen','Busy')"     disabled>Busy</button>
+      </div>
+    </div>
+ 
+    <!-- LIBRARY -->
+    <div class="glass p-6 card-anim" id="card-library">
+      <div class="flex items-start justify-between mb-5">
+        <div class="card-icon">📚</div>
+        <span id="badge-library" class="badge badge-unknown">
+          <span class="pulse-dot dot-unknown"></span> Unknown
+        </span>
+      </div>
+      <h2 class="text-lg font-semibold mb-1">Library</h2>
+      <p class="text-slate-500 text-xs mb-4">Academic block · Level 2</p>
+      <div id="status-library" class="status-text status-unknown mb-4">—</div>
+      <div id="updated-library" class="last-updated mb-5">No data yet</div>
+      <div class="flex gap-2" id="btns-library">
+        <button class="report-btn btn-quiet"    onclick="report('library','Quiet')"    disabled>Quiet</button>
+        <button class="report-btn btn-moderate" onclick="report('library','Moderate')" disabled>Moderate</button>
+        <button class="report-btn btn-busy"     onclick="report('library','Busy')"     disabled>Busy</button>
+      </div>
+    </div>
+ 
+    <!-- GYM -->
+    <div class="glass p-6 card-anim" id="card-gym">
+      <div class="flex items-start justify-between mb-5">
+        <div class="card-icon">🏋️</div>
+        <span id="badge-gym" class="badge badge-unknown">
+          <span class="pulse-dot dot-unknown"></span> Unknown
+        </span>
+      </div>
+      <h2 class="text-lg font-semibold mb-1">Gym</h2>
+      <p class="text-slate-500 text-xs mb-4">Sports complex · Block C</p>
+      <div id="status-gym" class="status-text status-unknown mb-4">—</div>
+      <div id="updated-gym" class="last-updated mb-5">No data yet</div>
+      <div class="flex gap-2" id="btns-gym">
+        <button class="report-btn btn-quiet"    onclick="report('gym','Quiet')"    disabled>Quiet</button>
+        <button class="report-btn btn-moderate" onclick="report('gym','Moderate')" disabled>Moderate</button>
+        <button class="report-btn btn-busy"     onclick="report('gym','Busy')"     disabled>Busy</button>
+      </div>
+    </div>
+ 
+  </div>
+ 
+  <!-- Footer -->
+  <footer class="mt-12 text-center text-slate-600 text-xs">
+    Reports expire after 20 minutes · Data reflects student submissions only<br>
+    <span style="color:#334155;">Built with SpotCheck v1.0</span>
+  </footer>
+</div>
+ 
+<!-- Toast -->
+<div id="toast">✓ Report submitted</div>
+ 
+ 
+<script type="module">
+
+
+// firebase configuration updates//
+
+
+  const firebaseConfig = {
+    apiKey:            "AIzaSyBMOBjlmFx9ZdyZdIsE_30nAATxpdO_o54",
+    authDomain:        "spotcheck-525ae.firebaseapp.com",
+    databaseURL:       "spotcheck-525ae-default-rtdb.firebaseio.com",
+    projectId:         "spotcheck-525ae",
+    storageBucket:     "spotcheck-525ae.firebasestorage.app",
+    messagingSenderId: "61687600231",
+    appId:             "1:61687600231:web:fcd8b949b78530cfe2b0c2"
+  };
+ 
+
+
+  //  📍 BUILDING COORDINATES  (lat, lng) //
+  
+  const BUILDINGS = {
+    canteen: { lat: 17.556792, lng: 78.437942 },
+    library: { lat: 17.5575,    lng: 78.4385    }, 
+    gym:     { lat: 17.5565,    lng: 78.4370    } 
+  };
+  const PROXIMITY_METERS = 50;
+  // ============================================================
+ 
+  // ----- Firebase SDK (v9 modular) -----
+  import { initializeApp }                    from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+  import { getDatabase, ref, onValue, update } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+ 
+  const app = initializeApp(firebaseConfig);
+  const db  = getDatabase(app);
+ 
+  // ----- State -----
+  let userLat = null, userLng = null;
+  let geoGranted = false;
+  const locationData = { canteen: null, library: null, gym: null };
+ 
+  // ----- Utility: Haversine distance in metres -----
+  function haversineMeters(lat1, lng1, lat2, lng2) {
+    const R = 6371000;
+    const φ1 = lat1 * Math.PI / 180, φ2 = lat2 * Math.PI / 180;
+    const Δφ = (lat2 - lat1) * Math.PI / 180;
+    const Δλ = (lng2 - lng1) * Math.PI / 180;
+    const a = Math.sin(Δφ/2)**2 + Math.cos(φ1)*Math.cos(φ2)*Math.sin(Δλ/2)**2;
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+  }
+ 
+  // ----- Proximity check -----
+  function checkProximity(targetLat, targetLng) {
+    if (userLat === null) return false;
+    return haversineMeters(userLat, userLng, targetLat, targetLng) <= PROXIMITY_METERS;
+  }
+ 
+  // ----- Geolocation -----
+  function initGeo() {
+    const bar   = document.getElementById('geo-status');
+    const label = document.getElementById('geo-label');
+ 
+    if (!navigator.geolocation) {
+      bar.className = 'geo-bar geo-inactive mx-auto w-fit';
+      label.textContent = 'Geolocation unavailable';
+      return;
+    }
+ 
+    navigator.geolocation.watchPosition(pos => {
+      userLat = pos.coords.latitude;
+      userLng = pos.coords.longitude;
+      geoGranted = true;
+      bar.className = 'geo-bar geo-active mx-auto w-fit';
+      label.textContent = `Location active · ±${Math.round(pos.coords.accuracy)}m`;
+      refreshButtons();
+    }, err => {
+      bar.className = 'geo-bar geo-inactive mx-auto w-fit';
+      label.textContent = err.code === 1 ? 'Location denied — reporting disabled' : 'Location error';
+    }, { enableHighAccuracy: true, maximumAge: 15000 });
+  }
+ 
+  // ----- Enable/disable report buttons based on proximity -----
+  function refreshButtons() {
+    ['canteen','library','gym'].forEach(id => {
+      const near = checkProximity(BUILDINGS[id].lat, BUILDINGS[id].lng);
+      document.querySelectorAll(`#btns-${id} button`).forEach(btn => {
+        btn.disabled = !near;
+      });
+    });
+  }
+ 
+  // ----- Status → display mapping -----
+  const STATUS_MAP = {
+    Quiet:    { badgeClass: 'badge-quiet',    dotClass: 'dot-quiet',    textClass: 'status-quiet',    label: 'Quiet' },
+    Moderate: { badgeClass: 'badge-moderate', dotClass: 'dot-moderate', textClass: 'status-moderate', label: 'Moderate' },
+    Busy:     { badgeClass: 'badge-busy',     dotClass: 'dot-busy',     textClass: 'status-busy',     label: 'Busy' },
+    Unknown:  { badgeClass: 'badge-unknown',  dotClass: 'dot-unknown',  textClass: 'status-unknown',  label: 'Unknown' }
+  };
+ 
+  // ----- Update a card's UI -----
+  function updateCard(id, status, timestamp) {
+    const s = STATUS_MAP[status] || STATUS_MAP.Unknown;
+ 
+    // Badge
+    const badge = document.getElementById(`badge-${id}`);
+    badge.className = `badge ${s.badgeClass}`;
+    badge.innerHTML = `<span class="pulse-dot ${s.dotClass}"></span> ${s.label}`;
+ 
+    // Big status text
+    const st = document.getElementById(`status-${id}`);
+    st.className = `status-text ${s.textClass}`;
+    st.textContent = s.label === 'Unknown' ? '—' : s.label;
+ 
+    // Timestamp
+    const upd = document.getElementById(`updated-${id}`);
+    if (timestamp) {
+      upd.textContent = `Updated ${timeAgo(timestamp)}`;
+      upd.setAttribute('data-ts', timestamp);
+    } else {
+      upd.textContent = 'No data yet';
+      upd.removeAttribute('data-ts');
+    }
+  }
+ 
+  // ----- Human-readable time ago -----
+  function timeAgo(ts) {
+    const diff = Math.floor((Date.now() - ts) / 1000);
+    if (diff < 60) return 'just now';
+    if (diff < 3600) return `${Math.floor(diff/60)}m ago`;
+    return `${Math.floor(diff/3600)}h ago`;
+  }
+ 
+  // ----- Firebase: listen for real-time updates -----
+  ['canteen','library','gym'].forEach(id => {
+    const locRef = ref(db, `locations/${id}`);
+    onValue(locRef, snap => {
+      const data = snap.val();
+      locationData[id] = data;
+      if (data && data.status) {
+        const isExpired = data.timestamp && (Date.now() - data.timestamp > 20 * 60 * 1000);
+        updateCard(id, isExpired ? 'Unknown' : data.status, isExpired ? null : data.timestamp);
+        document.getElementById(`card-${id}`).classList.toggle('expired', isExpired);
+      } else {
+        updateCard(id, 'Unknown', null);
+      }
+    });
+  });
+ 
+  // ----- Firebase: submit a report -----
+  window.report = async function(locationId, status) {
+    if (!checkProximity(BUILDINGS[locationId].lat, BUILDINGS[locationId].lng)) return;
+    const locRef = ref(db, `locations/${locationId}`);
+    await update(locRef, { status, timestamp: Date.now() });
+    showToast(`Reported "${status}" for ${locationId}`);
+  };
+ 
+  // ----- Toast notification -----
+  function showToast(msg) {
+    const toast = document.getElementById('toast');
+    toast.textContent = `✓ ${msg}`;
+    toast.classList.add('show');
+    setTimeout(() => toast.classList.remove('show'), 2800);
+  }
+ 
+  // ----- Data Decay: runs every 60s -----
+  //  If timestamp > 20 minutes old → dim card + set Expired/Unknown
+  setInterval(() => {
+    ['canteen','library','gym'].forEach(id => {
+      const upd = document.getElementById(`updated-${id}`);
+      const ts  = upd.getAttribute('data-ts');
+ 
+      if (ts) {
+        const age = Date.now() - parseInt(ts, 10);
+        const expired = age > 20 * 60 * 1000;
+        const card = document.getElementById(`card-${id}`);
+        card.classList.toggle('expired', expired);
+        if (expired) {
+          updateCard(id, 'Unknown', null);
+        } else {
+          // Refresh "X minutes ago" text
+          upd.textContent = `Updated ${timeAgo(parseInt(ts, 10))}`;
+        }
+      }
+    });
+    refreshButtons();
+  }, 60 * 1000);
+ 
+  // ----- Boot -----
+  initGeo();
+ 
+</script>
+</body>
+</html>
